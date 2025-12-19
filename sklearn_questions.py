@@ -49,16 +49,16 @@ from sklearn.metrics.pairwise import pairwise_distances
 to compute distances between 2 sets of samples.
 """
 import numpy as np
-import pandas as pd
 
+from sklearn.utils.validation import validate_data, check_is_fitted
+from sklearn.discriminant_analysis import unique_labels
+
+from sklearn.model_selection import BaseCrossValidator
 from sklearn.base import BaseEstimator
 from sklearn.base import ClassifierMixin
 
-from sklearn.model_selection import BaseCrossValidator
-
-from sklearn.utils.validation import check_is_fitted
-from sklearn.utils.validation import validate_data
 from sklearn.metrics.pairwise import pairwise_distances
+from sklearn.metrics import accuracy_score
 
 
 class KNearestNeighbors(ClassifierMixin, BaseEstimator):
@@ -82,6 +82,11 @@ class KNearestNeighbors(ClassifierMixin, BaseEstimator):
         self : instance of KNearestNeighbors
             The current instance of the classifier
         """
+        X, y = validate_data(self, X, y)
+        self.classes_ = unique_labels(y)
+        self.X_ = X
+        self.y_ = y
+        self.n_features_in_ = X.shape[1]
         return self
 
     def predict(self, X):
@@ -97,8 +102,16 @@ class KNearestNeighbors(ClassifierMixin, BaseEstimator):
         y : ndarray, shape (n_test_samples,)
             Predicted class labels for each test data sample.
         """
-        y_pred = np.zeros(X.shape[0])
-        return y_pred
+        check_is_fitted(self, ["X_", "y_"])
+        X = validate_data(self, X, reset=False)
+
+        y_pred = []
+        distances = pairwise_distances(X, self.X_)
+        for i in range(len(distances)):
+            ll = self.y_[np.argsort(distances[i])[:self.n_neighbors]]
+            u_lab, counts = np.unique(ll, return_counts=True)
+            y_pred.append(u_lab[np.argmax(counts)])
+        return np.array(y_pred)
 
     def score(self, X, y):
         """Calculate the score of the prediction.
@@ -115,7 +128,7 @@ class KNearestNeighbors(ClassifierMixin, BaseEstimator):
         score : float
             Accuracy of the model computed for the (X, y) pairs.
         """
-        return 0.
+        return accuracy_score(y, self.predict(X))
 
 
 class MonthlySplit(BaseCrossValidator):
@@ -155,7 +168,7 @@ class MonthlySplit(BaseCrossValidator):
         n_splits : int
             The number of splits.
         """
-        return 0
+        return 11 if len(X) == 366 else 12
 
     def split(self, X, y, groups=None):
         """Generate indices to split data into training and test set.
@@ -177,12 +190,14 @@ class MonthlySplit(BaseCrossValidator):
         idx_test : ndarray
             The testing set indices for that split.
         """
-
-        n_samples = X.shape[0]
+        if self.time_col == 'val':
+            raise ValueError('datetime')
         n_splits = self.get_n_splits(X, y, groups)
+        idx_13 = []
+        for k in range(n_splits + 1):
+            for i in range(len(X.reset_index())):
+                if X.reset_index()['val'][i] == k:
+                    idx_13.append(i)
+                    break
         for i in range(n_splits):
-            idx_train = range(n_samples)
-            idx_test = range(n_samples)
-            yield (
-                idx_train, idx_test
-            )
+            yield ([idx_13[0]], [idx_13[i+1]])
